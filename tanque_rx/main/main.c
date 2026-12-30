@@ -19,11 +19,11 @@
 
 #define TAG "TANQUE_RX"
 
-/* Pinout ESP32-C3 (sin strapping pins) */
+/* Pinout ESP32-C3 alineado al nuevo cableado (entradas con optoacoplador + pull-up) */
 #define PIN_BOYA_CISTERNA  GPIO_NUM_4
-#define PIN_RELE_BOMBA     GPIO_NUM_5
-#define PIN_BTN_MANUAL     GPIO_NUM_6
-#define PIN_LED_LINK       GPIO_NUM_3
+#define PIN_BTN_MANUAL     GPIO_NUM_3
+#define PIN_RELE_BOMBA     GPIO_NUM_0
+#define PIN_LED_LINK       GPIO_NUM_21
 #define PIN_I2C_SCL        GPIO_NUM_7
 #define PIN_I2C_SDA        GPIO_NUM_10
 
@@ -205,7 +205,7 @@ static void gpio_init_rx(void) {
     gpio_config_t in_conf = {
         .pin_bit_mask = (1ULL << PIN_BOYA_CISTERNA) | (1ULL << PIN_BTN_MANUAL),
         .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_up_en = GPIO_PULLUP_ENABLE,      /* Optoacoplador colector abierto: 0 = activo */
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE
     };
@@ -373,18 +373,22 @@ static void task_button_manual(void *pv) {
     (void)pv;
     int last_level = 1;
     while (1) {
-        int lvl = gpio_get_level(PIN_BTN_MANUAL);
+        int lvl = gpio_get_level(PIN_BTN_MANUAL); /* 0 = opto activo, 1 = reposo */
         if (last_level == 1 && lvl == 0) {
             vTaskDelay(pdMS_TO_TICKS(50));
             if (gpio_get_level(PIN_BTN_MANUAL) == 0) {
                 xSemaphoreTake(g_mutex, portMAX_DELAY);
                 g_state.manual_force = !g_state.manual_force;
-                ESP_LOGI(TAG, "Botón físico: manual_force = %d", g_state.manual_force);
+                ESP_LOGI(TAG, "Pulsador opto activo (GPIO3=0): manual_force = %d", g_state.manual_force);
                 xSemaphoreGive(g_mutex);
+                while (gpio_get_level(PIN_BTN_MANUAL) == 0) {
+                    vTaskDelay(pdMS_TO_TICKS(40));
+                }
+                lvl = 1;
             }
         }
         last_level = lvl;
-        vTaskDelay(pdMS_TO_TICKS(80));
+        vTaskDelay(pdMS_TO_TICKS(60));
     }
 }
 
